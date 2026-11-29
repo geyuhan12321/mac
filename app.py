@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import os
+import bisect
 import pathlib
 import shutil
 import sys
@@ -114,6 +115,45 @@ def radical_relatives(entry: dict, entries: list[dict]) -> list[str]:
             seen.add(ch)
             out.append(ch)
     return out
+
+
+_TONE_MARKS = {
+    "ā": 1, "á": 2, "ǎ": 3, "à": 4,
+    "ē": 1, "é": 2, "ě": 3, "è": 4,
+    "ī": 1, "í": 2, "ǐ": 3, "ì": 4,
+    "ō": 1, "ó": 2, "ǒ": 3, "ò": 4,
+    "ū": 1, "ú": 2, "ǔ": 3, "ù": 4,
+    "ǖ": 1, "ǘ": 2, "ǚ": 3, "ǜ": 4,
+    "ń": 2, "ň": 3, "ḿ": 2,
+}
+
+
+def pinyin_sort_key(entry: dict) -> tuple:
+    """(无声调拼音, 声调, 词条名)，用于把新词条插到正确的位置。"""
+    pron = entry.get("pronunciation") or {}
+    raw = (pron.get("pinyin") or pron.get("uk") or pron.get("us") or "").strip()
+    first = raw.replace(",", " ").replace("/", " ").split()
+    piece = first[0] if first else ""
+    if not piece:
+        # 没有拼音的，按词条名排到对应位置
+        return ("\uffff", 9, entry.get("headword", ""))
+
+    base, tone = [], 0
+    for ch in piece.lower():
+        if ch in _TONE_MARKS:
+            tone = _TONE_MARKS[ch]
+            base.append(ch)
+        else:
+            base.append(ch)
+    plain = "".join(base)
+    # 去掉声调符号，只留字母
+    import unicodedata
+    plain = "".join(c for c in unicodedata.normalize("NFD", plain)
+                    if not unicodedata.combining(c))
+    plain = (plain.replace("ü", "v").replace("u:", "v")
+                  .replace("ɡ", "g").replace("ɑ", "a").replace("ɛ", "e")
+                  .replace("ɔ", "o").replace("ɩ", "i").replace("ʋ", "u"))
+    return (plain, tone, entry.get("headword", ""))
 
 
 def dm_factor(delta: float) -> float:
@@ -1388,6 +1428,7 @@ class DictWindow(QMainWindow):
         self.setMinimumSize(980, 620)
 
         self.entries: list[dict] = dm.load_entries(WORDS_PATH)
+        self.entries.sort(key=pinyin_sort_key)     # 按拼音排好，新词条才好归位
         self.index = dm.Index(self.entries, auto_new=dm.Index.default_auto_new)
         self.current_id: str | None = None
         self._silent = False
@@ -1691,6 +1732,19 @@ class DictWindow(QMainWindow):
             out.sort(key=rank)
         return out
 
+    def _insert_sorted(self, entry: dict):
+        """按拼音把词条插到合适的位置（整表已排序，用二分）。"""
+        if any(e.get("id") == entry.get("id") for e in self.entries):
+            return
+        keys = [pinyin_sort_key(e) for e in self.entries]
+        i = bisect.bisect_right(keys, pinyin_sort_key(entry))
+        self.entries.insert(i, entry)
+
+    def _resort_entry(self, entry: dict):
+        """编辑后拼音/词条名变了，重新归位。"""
+        self.entries = [e for e in self.entries if e.get("id") != entry.get("id")]
+        self._insert_sorted(entry)
+
     def refresh_list(self):
         self.listw.blockSignals(True)
         self.listw.clear()
@@ -1877,7 +1931,7 @@ class DictWindow(QMainWindow):
             entry = dlg.result_entry
             if not entry:
                 return
-            self.entries.append(entry)
+            self._insert_sorted(entry)
             self._commit()
             self.open_entry(entry["id"])
 
@@ -1894,6 +1948,7 @@ class DictWindow(QMainWindow):
         if not updated:
             return
         self.entries = [updated if x["id"] == entry["id"] else x for x in self.entries]
+        self._resort_entry(updated)
         self._commit()
         self.open_entry(updated["id"])
         self.statusBar().showMessage(f"已保存「{updated['headword']}」", 3000)
@@ -1913,7 +1968,7 @@ class DictWindow(QMainWindow):
                 continue
             e = dm.normalize_entry({"headword": t, "tags": ["待补"]})
             if e:
-                self.entries.append(e)
+                self._insert_sorted(e)
                 added.append(e)
                 existing.add(t)
         if not added:
