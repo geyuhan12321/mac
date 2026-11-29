@@ -797,11 +797,6 @@ class EntryEditor(QDialog):
         self.form.addWidget(self._section("其他图片"))
         self.extra_bar = QHBoxLayout()
         self.extra_bar.setSpacing(6)
-        btn_more = QPushButton("＋ 添加")
-        btn_more.setObjectName("EditorGhost")
-        btn_more.setFixedSize(88, 88)
-        btn_more.clicked.connect(self._add_extra_image)
-        self.extra_bar.addWidget(btn_more)
         self.extra_bar.addStretch(1)
         self.form.addLayout(self.extra_bar)
 
@@ -820,26 +815,7 @@ class EntryEditor(QDialog):
         self.sense_box.setSpacing(14)
         self.form.addLayout(self.sense_box)
 
-        add_row = QHBoxLayout()
-        add_sense = QPushButton("＋ 添加义项")
-        add_sense.setObjectName("EditorGhost")
-        add_sense.clicked.connect(lambda: self._add_sense())
-        add_row.addWidget(add_sense)
-        add_row.addStretch(1)
-        self.form.addLayout(add_row)
 
-        # 短语 / 词源
-        self.form.addWidget(self._section("短语 / 习语"))
-        self.f_phrases = self._line("跑题—偏离主题|跑腿—奔走做杂事",
-                                    "|".join(f'{x.get("phrase")}—{x.get("meaning")}'
-                                             for x in (entry or {}).get("phrases") or []))
-        self.form.addWidget(self._wrap(self.f_phrases))
-
-        self.form.addWidget(self._section("词源"))
-        self.f_etym = self._area("如：形声字，从足包声（可换行）",
-                                 (entry or {}).get("etymology", ""), 4, lines=True)
-        self.f_etym.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.form.addWidget(self._wrap(self.f_etym))
 
         # ---- 关联字：整宽，四块
         self.form.addWidget(self._section("右侧栏关联字"))
@@ -1027,7 +1003,7 @@ class EntryEditor(QDialog):
             btn.setText("＋图")
 
     def _refresh_extra_images(self):
-        while self.extra_bar.count() > 2:          # 保留「添加」和弹簧
+        while self.extra_bar.count() > 1:          # 只保留弹簧
             it = self.extra_bar.takeAt(1)
             w = it.widget()
             if w:
@@ -1270,22 +1246,9 @@ class EntryEditor(QDialog):
 
         col = QVBoxLayout()
         col.setSpacing(1)
-        f_pos = self._line("动词 / VERB", data.get("pos", ""), "SenseTag")
         f_def = self._area("柯林斯式整句释义最佳", data.get("definition", ""), 5, lines=True)
-
-        ex = (data.get("examples") or [{}])[0]
-        f_ex = self._area("可选；写进去以后句中的词也能点", ex.get("text", ""), 5, lines=True)
-
-        f_meta = self._area(
-            "每行一项，也可用 | 分隔",
-            "\n".join((data.get("synonyms") or []) + (data.get("collocations") or [])
-                      + (data.get("labels") or [])),
-            5, lines=True,
-        )
-        for cap, w in (("词性", f_pos), ("释义", f_def),
-                       ("例句", f_ex), ("近义 / 搭配 / 标注", f_meta)):
-            col.addWidget(self._cap(cap))
-            col.addWidget(self._wrap(w))
+        col.addWidget(self._cap("释义"))
+        col.addWidget(self._wrap(f_def))
 
         # 该义项已带的图片（来自编辑已有词条）
         sense_imgs = [dict(x) for x in (data.get("images") or [])]
@@ -1305,9 +1268,9 @@ class EntryEditor(QDialog):
         outer.addWidget(num)
         outer.addLayout(right, 1)
         self._sense_rows.append({
-            "widget": row, "num": num, "pos": f_pos, "def": f_def,
-            "ex": f_ex, "meta": f_meta,
+            "widget": row, "num": num, "def": f_def,
             "images": sense_imgs,
+            "src": dict(data),          # 原标题/例句等原样带回
         })
         self.sense_box.addWidget(row)
         self._renumber()
@@ -1346,23 +1309,18 @@ class EntryEditor(QDialog):
             definition = r["def"].toPlainText().rstrip()
             if not definition:
                 continue
-            example = r["ex"].toPlainText().rstrip()
+            src = r.get("src") or {}
+            # 词性/例句/近义等已隐藏，保存时沿用原值，不丢内容
             senses.append({
-                "pos": r["pos"].text().strip(),
+                "pos": src.get("pos", ""),
                 "definition": definition,
-                "definitionZh": "",
-                "images": (r.get("images") or []) + [
-                    im for f in (r["pos"], r["def"], r["ex"], r["meta"])
-                    for im in (getattr(f, "_img_list", []) or [])
-                ],
-                "examples": ([{"text": example, "translation": ""}]
-                             if example else []),
-                "synonyms": [
-                    item.strip()
-                    for line in r["meta"].toPlainText().splitlines()
-                    for item in re.split(r"[|｜]", line)
-                    if item.strip()
-                ],
+                "definitionZh": src.get("definitionZh", "") or "",
+                "images": (r.get("images") or [])
+                + (getattr(r["def"], "_img_list", []) or []),
+                "examples": src.get("examples") or [],
+                "synonyms": src.get("synonyms") or [],
+                "collocations": src.get("collocations") or [],
+                "labels": src.get("labels") or [],
             })
         if not senses:
             # 原来就没有释义（批量加字 / 待补）→ 允许保存其它字段；
@@ -1373,16 +1331,7 @@ class EntryEditor(QDialog):
                 QMessageBox.warning(self, "缺释义", "至少写一条释义。")
                 return
 
-        phrases = []
-        for piece in self.f_phrases.text().split("|"):
-            piece = piece.strip()
-            if not piece:
-                continue
-            if "—" in piece:
-                a, b = piece.split("—", 1)
-                phrases.append({"phrase": a.strip(), "meaning": b.strip()})
-            else:
-                phrases.append({"phrase": piece, "meaning": ""})
+        phrases = (self.entry or {}).get("phrases") or []
 
         zh = dm.has_cjk(head)
         pron = self.f_pron.text().strip()
@@ -1394,7 +1343,7 @@ class EntryEditor(QDialog):
             "wordForms": (self.entry or {}).get("wordForms") or [],
             "senses": senses,
             "phrases": phrases,
-            "etymology": self.f_etym.toPlainText().rstrip(),
+            "etymology": (self.entry or {}).get("etymology") or "",
             "images": entry_imgs,
             "relations": self._collect_relations(),
             "tags": [t.strip() for t in self.f_tags.text().replace(",", "、").split("、") if t.strip()],
