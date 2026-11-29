@@ -12,10 +12,10 @@ import threading
 
 # 被污染域名 → 真实 IP
 OVERRIDES = {
-    "github.com": "20.205.243.166",
-    "www.github.com": "20.205.243.166",
-    "codeload.github.com": "20.205.243.166",
-    "api.github.com": "20.205.243.168",
+    "github.com": "140.82.113.3",
+    "www.github.com": "140.82.113.3",
+    "codeload.github.com": "140.82.113.3",
+    "api.github.com": "140.82.113.6",
     "raw.githubusercontent.com": "185.199.108.133",
     "objects.githubusercontent.com": "185.199.108.133",
 }

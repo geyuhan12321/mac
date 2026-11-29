@@ -27,6 +27,8 @@ from PySide6.QtWidgets import (
 import dictionary_model as dm
 import dictionary_render as rw
 
+APP_VERSION = "1.5.7"
+
 APP_DIR = Path(__file__).resolve().parent
 
 
@@ -762,15 +764,18 @@ class EntryEditor(QDialog):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setObjectName("EditorScroll")
+        self._scroll = scroll
         page = QWidget()
         page.setObjectName("EditorPage")
 
         # 上半：左右两栏；下半：释义与关联字横跨整宽
+        page.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         page_col = QVBoxLayout(page)
         page_col.setContentsMargins(24, 18, 24, 18)
         page_col.setSpacing(10)
 
         cols_host = QWidget()
+        cols_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         cols = QHBoxLayout(cols_host)
         cols.setContentsMargins(0, 0, 0, 0)
         cols.setSpacing(26)
@@ -790,6 +795,8 @@ class EntryEditor(QDialog):
 
         # 整宽容器：释义 + 关联字
         wide_host = QWidget()
+        wide_host.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.wide_host = wide_host
         self.wide = QVBoxLayout(wide_host)
         self.wide.setContentsMargins(0, 0, 0, 0)
         self.wide.setSpacing(0)
@@ -967,6 +974,28 @@ class EntryEditor(QDialog):
         self._sync_forms()
 
     # ---------------------------------------------------------------- 小元件
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_wide_width()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self._apply_wide_width()
+
+    def _apply_wide_width(self):
+        """把「释义 / 关联字」容器撑满可视宽度，各平台表现一致。"""
+        host = getattr(self, "wide_host", None)
+        scroll = getattr(self, "_scroll", None)
+        if host is None or scroll is None:
+            return
+        vw = scroll.viewport().width()
+        if vw <= 0:
+            return
+        target = max(240, vw - 48)          # 两侧各留 24px 边距
+        for box in list(self.f_rel.values()) + [r["def"] for r in self._sense_rows]:
+            box.setMinimumWidth(target - 4)
+        host.setMinimumWidth(target)
+
     def _line(self, placeholder: str, value: str = "", obj: str = "EditorField") -> QLineEdit:
         w = PasteLineEdit(value or "")
         w.setPlaceholderText(placeholder)
@@ -1328,6 +1357,7 @@ class EntryEditor(QDialog):
         })
         self.sense_box.addWidget(row)
         self._renumber()
+        self._apply_wide_width()
 
     def _remove_sense(self, widget):
         self._sense_rows = [r for r in self._sense_rows if r["widget"] is not widget]
@@ -2186,6 +2216,7 @@ class DictWindow(QMainWindow):
             return len(list(Path(d).glob("*.jpg"))) + len(list(Path(d).glob("*.png")))
 
         lines = [
+            f"版本：{APP_VERSION}",
             f"程序模式：{'打包版' if _is_frozen() else '源码运行'}",
             f"随包数据：{BUNDLE_DATA or '（无）'}",
             f"用户数据：{DATA_DIR}",
@@ -2194,7 +2225,7 @@ class DictWindow(QMainWindow):
             f"用户图片：{count_jpg(IMAGES_DIR)} 张",
             f"随包图片：{count_jpg(BUNDLE_DATA / 'images') if BUNDLE_DATA else 0} 张",
             "",
-            "词库条数应为 4425。若明显偏少，说明读到的是旧数据：",
+            f"词库条数应为 4812。若明显偏少，说明读到的是旧数据：",
             "删掉「用户数据」里的 words.json 再重启，程序会重新从随包数据复制。",
         ]
         QMessageBox.information(self, "数据信息", "\n".join(lines))
