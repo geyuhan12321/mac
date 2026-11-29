@@ -725,10 +725,16 @@ class EntryEditor(QDialog):
         page = QWidget()
         page.setObjectName("EditorPage")
 
-        # 与词条页一致：左 71% / 右 29%，中间 26px 间距
-        cols = QHBoxLayout(page)
-        cols.setContentsMargins(24, 18, 24, 18)
+        # 上半：左右两栏；下半：释义与关联字横跨整宽
+        page_col = QVBoxLayout(page)
+        page_col.setContentsMargins(24, 18, 24, 18)
+        page_col.setSpacing(10)
+
+        cols_host = QWidget()
+        cols = QHBoxLayout(cols_host)
+        cols.setContentsMargins(0, 0, 0, 0)
         cols.setSpacing(26)
+        page_col.addWidget(cols_host)
 
         left = QWidget()
         self.form = QVBoxLayout(left)
@@ -741,6 +747,12 @@ class EntryEditor(QDialog):
         self.side.setContentsMargins(0, 0, 0, 0)
         self.side.setSpacing(0)
         cols.addWidget(right, 38)
+
+        # 整宽容器：释义 + 关联字
+        wide_host = QWidget()
+        self.wide = QVBoxLayout(wide_host)
+        self.wide.setContentsMargins(0, 0, 0, 0)
+        self.wide.setSpacing(0)
 
         senses_val = (entry or {}).get("senses") or [{}]
         pron = (entry or {}).get("pronunciation") or {}
@@ -808,34 +820,36 @@ class EntryEditor(QDialog):
         self.paste_box.imagePasted.connect(self._paste_here)
         self.form.addWidget(self.paste_box)
 
-        # 义项
-        self.form.addSpacing(8)
+        # 义项（整宽）
+        page_col.addWidget(wide_host)
+        self.wide.addSpacing(6)
         self.sense_box = QVBoxLayout()
         self.sense_box.setContentsMargins(0, 0, 0, 0)
         self.sense_box.setSpacing(14)
-        self.form.addLayout(self.sense_box)
+        self.wide.addLayout(self.sense_box)
 
 
 
-        # ---- 关联字：整宽，四块
-        self.form.addWidget(self._section("右侧栏关联字"))
+        # ---- 关联字：整宽
+        self.wide.addWidget(self._section("右侧栏关联字"))
         rel_hint = QLabel("按词条字自动识别，可改；空格 / 逗号 / 、分隔；留空表示不显示该栏")
         rel_hint.setObjectName("EditorHint")
         rel_hint.setWordWrap(True)
-        self.form.addWidget(rel_hint)
+        self.wide.addWidget(rel_hint)
 
         self.f_rel = {}
         for key, cap, hint in (("homophones", "同音", "已自动合并同音与近音，可增删"),
                                ("same_radical", "同形", "同偏旁部首，可手填"),
                                ("contains", "同源", "手动填写")):
-            self.form.addWidget(self._cap(cap))
+            self.wide.addWidget(self._cap(cap))
             box = self._area(hint, "", 4, lines=True)
             box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             self.f_rel[key] = box
             box.textChanged.connect(lambda b=box: setattr(b, "_touched", True))
-            self.form.addWidget(box)
+            self.wide.addWidget(box)
 
         self.form.addStretch(1)
+        self.wide.addStretch(1)
 
         # ======================================================= 右栏：侧栏
         self.side.addWidget(self._rule())
